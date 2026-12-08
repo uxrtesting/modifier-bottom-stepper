@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Modifier prototype: bottom stepper</title>
+<title>Modifier prototype: bottom stepper (revised)</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -274,21 +274,30 @@ h1 { font-size: 26px; line-height: 1.25; font-weight: 600; margin: 0 0 8px; lett
 .tstep button:last-child { border-radius: 0 0 9px 0; }
 .pstep button:first-child { border-radius: 7px 0 0 7px; }
 .pstep button:last-child { border-radius: 0 7px 7px 0; }
-/* Mini follows the dynamic layout: two columns */
-.mini .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.mini .rp-foot { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-/* Flex follows the dynamic layout: one column, footer in one row */
+/* Revised: one-column Flex, undo bar */
 .hh .rp-foot { display: flex; }
 .hh .istep { display: flex; gap: 6px; }
 .hh .istep .iq { width: 52px; }
 .hh .rp-foot .add { grid-column: auto; width: auto; flex: 1; }
+.snack { position: absolute; z-index: 18; display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; padding: 0 4px 0 16px; border-radius: 4px; background: #313033; color: #f4eff4; font-size: 14px; line-height: 20px; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.3); }
+.snack[hidden] { display: none; }
+.snack .sn-t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.snack .sn-b { flex-shrink: 0; min-width: 64px; height: 48px; padding: 0 12px; border: 0; border-radius: 4px; background: transparent; color: #a9daa4; font-weight: 600; font-size: 14px; cursor: pointer; }
+.rip-host.light .rip { background: rgba(255, 255, 255, 0.24); }
+/* Mini follows the dynamic layout: two columns */
+.mini .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.mini .rp-foot { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* Draggable tab strip */
+.tabs { cursor: grab; -webkit-user-select: none; user-select: none; }
+.tabs.dragging { cursor: grabbing; }
+.tabs.dragging .tab { pointer-events: none; }
 </style>
 </head>
 <body>
 <div class="wrap">
   <!-- The title, description and Layout control are hidden for now. Remove the hidden attributes to bring them back. -->
-  <h1 hidden>Bottom stepper on selected tiles</h1>
-  <p class="intro" hidden>Tap a modifier to select it. The selected tile keeps the name at the top and moves the stepper to a full-width row at the bottom, so the name can use the whole tile. The price is hidden on selected tiles because the cart on the left shows it. Minus at 1 removes the modifier, and tapping the name area removes it right away. Going over the group’s maximum is allowed, and the Pick badge switches to a warning. Press and hold any modifier to open a quantity dialog, where you can set how many or mark it unavailable. A single tap still selects it. The Layout control switches between collapsible sections, tabs and one scrolling page.</p>
+  <h1 hidden>Bottom stepper on selected tiles (revised)</h1>
+  <p class="intro" hidden>Tap a modifier to select it. The selected tile keeps the name at the top and moves the stepper to a full-width row at the bottom, so the name can use the whole tile. The price is hidden on selected tiles because the cart on the left shows it. Minus at 1 removes the modifier, and tapping the name area removes it right away. Going over the group’s maximum is allowed, and the Pick badge switches to a warning. Press and hold any modifier to open a quantity dialog, where you can set how many or mark it unavailable. A single tap still selects it. The Layout control switches between collapsible sections, tabs and one scrolling page. Revised version: Small shows one column, and removing a modifier shows an Undo bar for five seconds.</p>
 
   <div class="controls">
     <div><span class="ctl-label" id="lbl-device">Device</span><div class="seg" id="devices" role="group" aria-labelledby="lbl-device"></div></div>
@@ -328,6 +337,7 @@ h1 { font-size: 26px; line-height: 1.25; font-weight: 600; margin: 0 0 8px; lett
         </div>
       </div>
       <div class="overlay" id="overlay" hidden></div>
+      <div class="snack" id="snack" role="status" hidden></div>
     </div>
   </div></div>
   <p class="status" id="status" aria-hidden="true"></p>
@@ -480,8 +490,12 @@ h1 { font-size: 26px; line-height: 1.25; font-weight: 600; margin: 0 0 8px; lett
     var nb = document.querySelector('#right .rp-body'); if (nb) nb.scrollTop = st;
     focusKeyTry(focusKey);
   }
+  /* Focus rings only for keyboard users: after a mouse or touch tap, focus is not moved back onto the tile */
+  var usingKeyboard = false;
+  document.addEventListener('keydown', function (e) { if (['Tab', 'Enter', ' ', 'Escape', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Delete', 'Backspace', 'ContextMenu'].indexOf(e.key) >= 0) usingKeyboard = true; }, true);
+  document.addEventListener('pointerdown', function () { usingKeyboard = false; }, true);
   function focusKeyTry(key) {
-    if (!key) return;
+    if (!key || !usingKeyboard) return;
     var p = key.split('|'), tries = [key, 'inc|' + p[1] + '|' + p[2], 'tile|' + p[1] + '|' + p[2]];
     for (var i = 0; i < tries.length; i++) {
       var el = document.querySelector('[data-focus="' + tries[i] + '"]:not([disabled])');
@@ -493,9 +507,12 @@ h1 { font-size: 26px; line-height: 1.25; font-weight: 600; margin: 0 0 8px; lett
   function change(g, id, delta) {
     var sk = g + '|' + id, G = GROUPS[g];
     if (delta > 0 && !canAdd(g)) return;
-    var next = Math.max(0, q(g, id) + delta);
+    var prev = q(g, id);
+    if (state.undo && state.undo.g === g && state.undo.id === id) hideUndo();
+    var next = Math.max(0, prev + delta);
     if (next) state.qty[sk] = next; else delete state.qty[sk];
     announce(next ? nameOf(g, id) + ', quantity ' + next : nameOf(g, id) + ' removed');
+    if (!next && prev > 0) showUndo(g, id, prev);
   }
   function pick(g, id) { change(g, id, 1); }
   function refresh(key) {
@@ -508,14 +525,90 @@ h1 { font-size: 26px; line-height: 1.25; font-weight: 600; margin: 0 0 8px; lett
 
   var screen = document.getElementById('screen');
 
+  /* Draggable tab strip: drag with a mouse (touch already scrolls natively), with a little momentum on release */
+  var tabScroll = 0, tabDrag = null, dragClickBlockUntil = 0, tabFling = 0;
+  document.addEventListener('scroll', function (e) { if (e.target && e.target.classList && e.target.classList.contains('tabs')) tabScroll = e.target.scrollLeft; }, true);
+  new MutationObserver(function () {
+    var t = document.querySelector('#right .tabs');
+    if (t && Math.abs(t.scrollLeft - tabScroll) > 1) t.scrollLeft = tabScroll;   // keep the strip where the user left it after a re-render
+  }).observe(document.getElementById('right'), { childList: true });
+  function dragScale() { return screen.getBoundingClientRect().width / screen.offsetWidth || 1; }
+  screen.addEventListener('pointerdown', function (e) {
+    var strip = e.target.closest('.tabs');
+    if (!strip || e.pointerType === 'touch' || e.button !== 0) return;
+    cancelAnimationFrame(tabFling);
+    tabDrag = { strip: strip, x: e.clientX, left: strip.scrollLeft, moved: false, lastX: e.clientX, lastT: performance.now(), v: 0, id: e.pointerId };
+  });
+  screen.addEventListener('pointermove', function (e) {
+    if (!tabDrag) return;
+    var dx = e.clientX - tabDrag.x;
+    if (!tabDrag.moved) {
+      if (Math.abs(dx) < 5) return;
+      tabDrag.moved = true; tabDrag.strip.classList.add('dragging');
+      try { tabDrag.strip.setPointerCapture(tabDrag.id); } catch (err) {}
+    }
+    var now = performance.now(), k = dragScale();
+    tabDrag.v = (tabDrag.lastX - e.clientX) / k / Math.max(1, now - tabDrag.lastT);
+    tabDrag.lastX = e.clientX; tabDrag.lastT = now;
+    tabDrag.strip.scrollLeft = tabDrag.left - dx / k;
+  });
+  function endTabDrag() {
+    var d = tabDrag; tabDrag = null;
+    if (!d) return;
+    d.strip.classList.remove('dragging');
+    if (!d.moved) return;
+    dragClickBlockUntil = Date.now() + 150;
+    var v = performance.now() - d.lastT < 80 ? d.v : 0;
+    (function step() {
+      if (Math.abs(v) < 0.03) return;
+      d.strip.scrollLeft += v * 16; v *= 0.95;
+      tabFling = requestAnimationFrame(step);
+    })();
+  }
+  screen.addEventListener('pointerup', endTabDrag);
+  screen.addEventListener('pointercancel', endTabDrag);
+  screen.addEventListener('click', function (e) {
+    if (Date.now() < dragClickBlockUntil && e.target.closest('.tabs')) { e.stopPropagation(); e.preventDefault(); }
+  }, true);
+
+  /* Undo bar: shown for five seconds after a modifier is removed */
+  var undoTimer = null;
+  function positionSnack() {
+    var el = document.getElementById('snack'), sr = screen.getBoundingClientRect(), k = sr.width / screen.offsetWidth || 1;
+    var rr = document.getElementById('right').getBoundingClientRect(), padX = screen.classList.contains('hh') ? 16 : 20;
+    el.style.left = ((rr.left - sr.left) / k + padX) + 'px';
+    el.style.width = (rr.width / k - 2 * padX) + 'px';
+    el.style.bottom = (48 + 64 + 8) + 'px';
+  }
+  function showUndo(g, id, qty) {
+    var el = document.getElementById('snack'), n = nameOf(g, id);
+    state.undo = { g: g, id: id, qty: qty };
+    el.innerHTML = '<span class="sn-t"></span><button type="button" class="sn-b" data-act="undo" data-rip-light>Undo</button>';
+    el.querySelector('.sn-t').textContent = 'Removed ' + n;
+    positionSnack(); el.hidden = false;
+    clearTimeout(undoTimer); undoTimer = setTimeout(hideUndo, 5000);
+    announce('Removed ' + n + '. Undo is available.');
+  }
+  function hideUndo() {
+    clearTimeout(undoTimer); state.undo = null;
+    var el = document.getElementById('snack'); if (el) el.hidden = true;
+  }
+  function doUndo() {
+    var u = state.undo; if (!u) return;
+    state.qty[u.g + '|' + u.id] = u.qty;
+    hideUndo();
+    announce(nameOf(u.g, u.id) + ' restored, quantity ' + u.qty);
+    renderCart(); renderRight('tile|' + u.g + '|' + u.id);
+  }
+
   /* Android-style ripple on the + and - buttons. It lives in its own layer, so it keeps playing when the panel re-renders. */
-  var STEP_SEL = '.tstep button, .istep button, .dstep button, .pstep button, .tminus, .tile[data-tile], .tname';
+  var STEP_SEL = '.tstep button, .istep button, .dstep button, .pstep button, .tminus, .tile[data-tile], .tname, .sn-b';
   var stepRip = null;
   function startStepRipple(btn, x, y) {
     var sr = screen.getBoundingClientRect(), br = btn.getBoundingClientRect(), k = sr.width / screen.offsetWidth || 1;
     var w = br.width / k, h = br.height / k, px = (x - br.left) / k, py = (y - br.top) / k;
     var rad = Math.max(Math.hypot(px, py), Math.hypot(w - px, py), Math.hypot(px, h - py), Math.hypot(w - px, h - py));
-    var host = document.createElement('div'); host.className = 'rip-host';
+    var host = document.createElement('div'); host.className = 'rip-host' + (btn.hasAttribute('data-rip-light') ? ' light' : '');
     host.setAttribute('aria-hidden', 'true');
     host.style.left = ((br.left - sr.left) / k) + 'px'; host.style.top = ((br.top - sr.top) / k) + 'px';
     host.style.width = w + 'px'; host.style.height = h + 'px'; host.style.borderRadius = getComputedStyle(btn).borderRadius;
@@ -604,6 +697,8 @@ h1 { font-size: 26px; line-height: 1.25; font-weight: 600; margin: 0 0 8px; lett
     var sk = d.g + '|' + d.id;
     if (commit === 'save') { if (d.draft > 0) state.qty[sk] = d.draft; else delete state.qty[sk]; if (d.avail) delete state.avail[sk]; else state.avail[sk] = false; announce(nameOf(d.g, d.id) + (d.avail ? ', quantity ' + d.draft + ' saved' : ' marked unavailable')); }
     else if (commit === 'remove') { delete state.qty[sk]; announce(sentence(nameOf(d.g, d.id)) + ' removed'); if (total(d.g) < GROUPS[d.g].min) document.getElementById('live').textContent += '. Warning: pick at least ' + GROUPS[d.g].min + '.'; }
+    if (state.undo && state.undo.g === d.g && state.undo.id === d.id) hideUndo();
+    if (d.start > 0 && !q(d.g, d.id)) showUndo(d.g, d.id, d.start);
     state.dialog = null;
     renderOverlay(); renderCart(); renderRight(d.returnKey);
     var live = document.getElementById('live');
@@ -696,6 +791,7 @@ h1 { font-size: 26px; line-height: 1.25; font-weight: 600; margin: 0 0 8px; lett
     var el = e.target.closest('[data-act]'); if (!el || el.disabled) return;
     var act = el.getAttribute('data-act');
     if (act.indexOf('dlg-') === 0) { handleDlg(act); return; }
+    if (act === 'undo') { doUndo(); return; }
     if (act === 'toggle') { var tg = el.getAttribute('data-g'); state.open[tg] = !state.open[tg]; renderRight(el.getAttribute('data-focus')); return; }
     if (act === 'inc' || act === 'dec' || act === 'remove') {
       var gg = el.getAttribute('data-g'), ii = el.getAttribute('data-id');
@@ -736,7 +832,7 @@ h1 { font-size: 26px; line-height: 1.25; font-weight: 600; margin: 0 0 8px; lett
   }
   document.getElementById('devices').addEventListener('click', function (e) {
     var b = e.target.closest('[data-device]'); if (!b) return;
-    state.device = b.getAttribute('data-device'); if (state.dialog) { state.dialog = null; renderOverlay(); } state.sheet = false;
+    state.device = b.getAttribute('data-device'); hideUndo(); if (state.dialog) { state.dialog = null; renderOverlay(); } state.sheet = false;
     if (state.dialog) { state.dialog = null; renderOverlay(); }
     renderDevices(); applyDevice(); renderCart(); renderRight(null, true);
   });
@@ -750,7 +846,7 @@ h1 { font-size: 26px; line-height: 1.25; font-weight: 600; margin: 0 0 8px; lett
     state.view = b.getAttribute('data-view'); renderViews(); renderRight(null, true);
   });
   document.getElementById('reset').addEventListener('click', function () {
-    state.qty = copy(INITIAL); state.avail = {}; state.dialog = null; renderOverlay(); state.itemQty = 1; state.tab = 'milk'; state.open = { milk: true }; setStatus(''); renderCart(); renderRight();
+    hideUndo(); state.qty = copy(INITIAL); state.avail = {}; state.dialog = null; renderOverlay(); state.itemQty = 1; state.tab = 'milk'; state.open = { milk: true }; setStatus(''); renderCart(); renderRight();
   });
 
   var fit = document.getElementById('fit'), scaler = document.getElementById('scaler');
